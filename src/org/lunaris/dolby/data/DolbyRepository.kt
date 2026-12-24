@@ -85,56 +85,71 @@ class DolbyRepository(private val context: Context) : AutoCloseable {
     private fun applyProfileSettings(profile: Int) {
         try {
             val prefs = getProfilePrefs(profile)
-            
-            val ieqPreset = prefs.getString(DolbyConstants.PREF_IEQ, "0")?.toIntOrNull() ?: 0
-            dolbyEffect.setDapParameter(DsParam.IEQ_PRESET, ieqPreset, profile)
-            
-            val hpVirtualizer = prefs.getBoolean(DolbyConstants.PREF_HP_VIRTUALIZER, false)
-            dolbyEffect.setDapParameter(DsParam.HEADPHONE_VIRTUALIZER, hpVirtualizer, profile)
-            
-            val spkVirtualizer = prefs.getBoolean(DolbyConstants.PREF_SPK_VIRTUALIZER, false)
-            dolbyEffect.setDapParameter(DsParam.SPEAKER_VIRTUALIZER, spkVirtualizer, profile)
-            
+
+            // Only write settings the user actually changed. The stock DAX tuning
+            // file already has tuned defaults (volume leveler, IEQ, virtualizers,
+            // dialogue enhancer, ...); writing app defaults here would disable
+            // them every time a profile is restored or selected.
+            prefs.getString(DolbyConstants.PREF_IEQ, null)?.toIntOrNull()?.let {
+                dolbyEffect.setDapParameter(DsParam.IEQ_PRESET, it, profile)
+            }
+
+            applySavedBoolean(prefs, DolbyConstants.PREF_HP_VIRTUALIZER, DsParam.HEADPHONE_VIRTUALIZER, profile)
+            applySavedBoolean(prefs, DolbyConstants.PREF_SPK_VIRTUALIZER, DsParam.SPEAKER_VIRTUALIZER, profile)
+
             if (stereoWideningSupported) {
-                val stereoWidening = prefs.getInt(DolbyConstants.PREF_STEREO_WIDENING, 32)
-                dolbyEffect.setDapParameter(DsParam.STEREO_WIDENING_AMOUNT, stereoWidening, profile)
+                applySavedInt(prefs, DolbyConstants.PREF_STEREO_WIDENING, DsParam.STEREO_WIDENING_AMOUNT, profile)
             }
-            
-            val dialogueEnabled = prefs.getBoolean(DolbyConstants.PREF_DIALOGUE, false)
-            dolbyEffect.setDapParameter(DsParam.DIALOGUE_ENHANCER_ENABLE, dialogueEnabled, profile)
-            
-            val dialogueAmount = prefs.getInt(DolbyConstants.PREF_DIALOGUE_AMOUNT, 6)
-            dolbyEffect.setDapParameter(DsParam.DIALOGUE_ENHANCER_AMOUNT, dialogueAmount, profile)
-            
-            val bassEnabled = prefs.getBoolean(DolbyConstants.PREF_BASS, false)
-            dolbyEffect.setDapParameter(DsParam.BASS_ENHANCER_ENABLE, bassEnabled, profile)
-            
+
+            applySavedBoolean(prefs, DolbyConstants.PREF_DIALOGUE, DsParam.DIALOGUE_ENHANCER_ENABLE, profile)
+            applySavedInt(prefs, DolbyConstants.PREF_DIALOGUE_AMOUNT, DsParam.DIALOGUE_ENHANCER_AMOUNT, profile)
+            applySavedBoolean(prefs, DolbyConstants.PREF_BASS, DsParam.BASS_ENHANCER_ENABLE, profile)
+
             if (volumeLevelerSupported) {
-                val volumeLeveler = prefs.getBoolean(DolbyConstants.PREF_VOLUME, false)
-                dolbyEffect.setDapParameter(DsParam.VOLUME_LEVELER_ENABLE, volumeLeveler, profile)
+                applySavedBoolean(prefs, DolbyConstants.PREF_VOLUME, DsParam.VOLUME_LEVELER_ENABLE, profile)
             }
-            
-            DolbyConstants.dlog(TAG, "Successfully restored all settings for profile $profile")
+
+            DolbyConstants.dlog(TAG, "Successfully restored saved settings for profile $profile")
         } catch (e: Exception) {
             DolbyConstants.dlog(TAG, "Failed to restore profile settings: ${e.message}")
         }
     }
 
+    private fun applySavedBoolean(prefs: SharedPreferences, key: String, param: DsParam, profile: Int) {
+        if (prefs.contains(key)) {
+            dolbyEffect.setDapParameter(param, prefs.getBoolean(key, false), profile)
+        }
+    }
+
+    private fun applySavedInt(prefs: SharedPreferences, key: String, param: DsParam, profile: Int) {
+        if (prefs.contains(key)) {
+            dolbyEffect.setDapParameter(param, prefs.getInt(key, 0), profile)
+        }
+    }
+
     fun applySavedState() {
         if (isReleased) return
-
-        // Right after boot the DAP effect can reject parameters (INVALID_OPERATION) before the
-        // audio HAL has set it up. The service calls this again on playback start and output
-        // device changes, so a failed attempt is only logged.
+        checkEffect()
         try {
-            checkEffect()
-            val enabled = defaultPrefs.getBoolean(DolbyConstants.PREF_ENABLE, false)
-            dolbyEffect.dsOn = enabled
-            if (enabled) {
-                restoreSavedProfileIfNeeded()
+            applySavedStateInternal()
+        } catch (e: RuntimeException) {
+            // The effect may reject parameters if control was lost; recreate once.
+            DolbyConstants.dlog(TAG, "Failed to apply saved state, recreating effect: ${e.message}")
+            try {
+                dolbyEffect.release()
+                dolbyEffect = createDolbyEffect()
+                applySavedStateInternal()
+            } catch (e: RuntimeException) {
+                DolbyConstants.dlog(TAG, "Failed to apply saved state: ${e.message}")
             }
-        } catch (e: Exception) {
-            DolbyConstants.dlog(TAG, "Failed to apply saved state: ${e.message}")
+        }
+    }
+
+    private fun applySavedStateInternal() {
+        val enabled = defaultPrefs.getBoolean(DolbyConstants.PREF_ENABLE, false)
+        dolbyEffect.dsOn = enabled
+        if (enabled) {
+            restoreSavedProfileIfNeeded()
         }
     }
 
@@ -194,6 +209,7 @@ class DolbyRepository(private val context: Context) : AutoCloseable {
                 DolbyConstants.dlog(TAG, "WARNING: Profile may not have been saved correctly!")
             }
             restoreProfilePreset(profile)
+            applyProfileSettings(profile)
             _currentProfile.value = profile
             DolbyConstants.dlog(TAG, "Profile set to: $profile")
         } catch (e: Exception) {
@@ -628,8 +644,12 @@ class DolbyRepository(private val context: Context) : AutoCloseable {
             val presetNames = context.resources.getStringArray(R.array.dolby_preset_entries)
             
             presetValues.forEachIndexed { index, preset ->
-                val presetTenBand = convertTo10Band(preset)
-                if (gainsMatch(presetTenBand, currentGainsString)) {
+                if (BandMode.values().any { bandMode ->
+                        gainsMatch(
+                            convertTo10Band(projectToBandMode(preset, bandMode)),
+                            currentGainsString
+                        )
+                    }) {
                     return presetNames[index]
                 }
             }
@@ -646,6 +666,11 @@ class DolbyRepository(private val context: Context) : AutoCloseable {
             DolbyConstants.dlog(TAG, "Error getting preset name: ${e.message}")
             context.getString(R.string.dolby_preset_custom)
         }
+    }
+
+    private fun projectToBandMode(gainsString: String, bandMode: BandMode): String {
+        val gains = gainsString.split(",").map { it.trim().toIntOrNull() ?: 0 }.toIntArray()
+        return serializeGains(deserializeGains(gains, bandMode), bandMode).joinToString(",")
     }
 
     private fun convertTo10Band(gainsString: String): String {
@@ -939,20 +964,19 @@ class DolbyRepository(private val context: Context) : AutoCloseable {
             .setUsage(AudioAttributes.USAGE_MEDIA)
             .build()
 
-        val BAND_FREQUENCIES_10 = listOf(32, 64, 125, 250, 500, 1000, 2250, 5000, 10000, 19688)
-        
-        val BAND_FREQUENCIES_15 = listOf(
-            32, 47, 94, 141, 234, 469, 844, 1313, 2250, 3750, 5813, 9000, 11250, 13875, 19688
-        )
-        
-        val BAND_FREQUENCIES_20 = listOf(
-            32, 47, 141, 234, 328, 469, 656, 844, 1031, 1313,
-            1688, 2250, 3000, 3750, 4688, 5813, 7125, 9000, 11250, 19688
-        )
-        
         private val TEN_BAND_INDICES = listOf(0, 2, 4, 6, 8, 10, 12, 14, 16, 18)
         
         private val FIFTEEN_BAND_INDICES = listOf(0, 1, 2, 3, 4, 5, 6, 8, 11, 12, 14, 15, 17, 18, 19)
+
+        // Band frequencies from the stock fuxi DAX tuning file.
+        val BAND_FREQUENCIES_20 = listOf(
+            47, 141, 234, 328, 469, 656, 844, 1031, 1313, 1688,
+            2250, 3000, 3750, 4688, 5813, 7125, 9000, 11250, 13875, 19688
+        )
+
+        val BAND_FREQUENCIES_10 = TEN_BAND_INDICES.map { BAND_FREQUENCIES_20[it] }
+
+        val BAND_FREQUENCIES_15 = FIFTEEN_BAND_INDICES.map { BAND_FREQUENCIES_20[it] }
         
         private val BASS_CURVES = listOf(
             floatArrayOf(

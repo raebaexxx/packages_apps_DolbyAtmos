@@ -199,6 +199,9 @@ class DolbyEffectService : Service() {
                         deviceStateManager.saveSnapshot(key, repository)
                     }
                 }
+                if (::repository.isInitialized) {
+                    repository.close()
+                }
                 workerThread.quitSafely()
             }
         }
