@@ -11,19 +11,16 @@ import android.service.notification.StatusBarNotification
 import android.util.Log
 import org.lunaris.dolby.DolbyConstants
 import org.lunaris.dolby.data.AppProfileManager
-import org.lunaris.dolby.data.DolbyRepository
 
 class DolbyNotificationListener : NotificationListenerService() {
 
     private lateinit var appProfileManager: AppProfileManager
-    private lateinit var dolbyRepository: DolbyRepository
     private var lastActivePackage: String? = null
 
     override fun onCreate() {
         super.onCreate()
         DolbyConstants.dlog(TAG, "NotificationListener created")
         appProfileManager = AppProfileManager(this)
-        dolbyRepository = DolbyRepository(this)
         initializeDolbySettings()
         startAppProfileMonitoringIfEnabled()
     }
@@ -62,8 +59,9 @@ class DolbyNotificationListener : NotificationListenerService() {
             val enabled = prefs.getBoolean(DolbyConstants.PREF_ENABLE, false)
             DolbyConstants.dlog(TAG, "Initializing Dolby - enabled: $enabled, profile: $savedProfile")
             if (enabled) {
-                dolbyRepository.setCurrentProfile(savedProfile)
-                dolbyRepository.setDolbyEnabled(true)
+                // Let DolbyEffectService own the single AudioEffect handle instead of
+                // creating a second one from the notification listener process.
+                DolbyEffectService.start(this)
             }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to initialize Dolby settings", e)
@@ -95,7 +93,6 @@ class DolbyNotificationListener : NotificationListenerService() {
 
     override fun onDestroy() {
         super.onDestroy()
-        dolbyRepository.close()
         DolbyConstants.dlog(TAG, "NotificationListener destroyed")
     }
 
