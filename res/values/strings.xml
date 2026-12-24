@@ -228,6 +228,10 @@
 
     <!-- Profiles -->
     <string name="dolby_profile_custom">Custom</string>
+    <string name="dolby_profile_mobility_default">Mobility default</string>
+    <string name="dolby_profile_mobility_on_the_go">Mobility on the go</string>
+    <string name="dolby_profile_mobility_commute">Mobility commute</string>
+    <string name="dolby_profile_mobility_travel">Mobility travel</string>
     <string name="dolby_profile_voice">Voice</string>
     <string name="dolby_read_only">Read-only</string>
     <string name="dolby_reset_profile">Reset to default</string>

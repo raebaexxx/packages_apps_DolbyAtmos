@@ -101,9 +101,12 @@ fun ProfileSelector(
                                     icon = when (value) {
                                         1 -> Icons.Rounded.Movie
                                         2 -> Icons.Rounded.MusicNote
-                                        3 -> Icons.Rounded.SportsEsports
-                                        4 -> Icons.Rounded.Work
-                                        5 -> Icons.Rounded.Coffee
+                                        3 -> Icons.Rounded.Tune
+                                        4 -> Icons.Rounded.Headphones
+                                        5 -> Icons.Rounded.DirectionsWalk
+                                        6 -> Icons.Rounded.DirectionsBus
+                                        7 -> Icons.Rounded.Flight
+                                        8 -> Icons.Rounded.Mic
                                         else -> Icons.Rounded.Favorite
                                     },
                                     selected = currentProfile == value,

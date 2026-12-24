@@ -56,6 +56,12 @@
     <string name="dolby_profile_work">Работа</string>
     <string name="dolby_profile_casual">Повседневный</string>
     <string name="dolby_profile_mood">Атмосферный</string>
+    <string name="dolby_profile_custom">Пользовательский</string>
+    <string name="dolby_profile_mobility_default">Mobility по умолчанию</string>
+    <string name="dolby_profile_mobility_on_the_go">Mobility в движении</string>
+    <string name="dolby_profile_mobility_commute">Mobility в пути</string>
+    <string name="dolby_profile_mobility_travel">Mobility путешествие</string>
+    <string name="dolby_profile_voice">Голос</string>
 
     <!-- Dolby equalizer presets -->
     <string name="dolby_preset_default">Без обработки</string>
