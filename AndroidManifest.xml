@@ -37,6 +37,7 @@
         <activity
             android:name=".ui.DolbyActivity"
             android:label="@string/dolby_title"
+            android:launchMode="singleTask"
             android:exported="true">
             <intent-filter>
                 <action android:name="com.android.settings.action.IA_SETTINGS" />
